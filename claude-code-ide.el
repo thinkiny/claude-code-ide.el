@@ -1233,6 +1233,11 @@ hook signals wrong-type-argument that way)."
     ;; Kill this session's own terminal buffer.  Never a name lookup: the
     ;; canonical name could resolve to a sibling instance's buffer.
     (let ((buffer (claude-code-ide-mcp-session-buffer session)))
+      ;; Avoid replacing a terminal window with an xwidget already shown elsewhere.
+      (when (and buffer (buffer-live-p buffer))
+        (dolist (window (get-buffer-window-list buffer nil t))
+          (when (eq (window-deletable-p window) t)
+            (delete-window window))))
       (when (and buffer (buffer-live-p buffer) (not buffer-dying))
         (let ((kill-buffer-hook nil) ; Disable hooks to prevent recursion
               (kill-buffer-query-functions nil)) ; Don't ask for confirmation

@@ -3980,6 +3980,65 @@ RESULT is the list `claude-code-ide-mcp-imenu-list-symbols' returns."
       (claude-code-ide-tests--stop-all-sessions)
       (claude-code-ide-tests--clear-processes))))
 
+(ert-deftest claude-code-ide-test-terminal-exit-closes-window-before-replacement ()
+  "Closing a terminal must not duplicate the buffer in its neighboring window."
+  (claude-code-ide-tests--clear-processes)
+  (let ((saved-windows (current-window-configuration))
+        (html (generate-new-buffer "*test-html-view*")))
+    (unwind-protect
+        (dolist (exit-path '(buffer-kill process-exit))
+          (delete-other-windows)
+          (switch-to-buffer html)
+          (let* ((terminal (generate-new-buffer "*test-terminal-exit*"))
+                 (session (claude-code-ide-tests--make-session
+                           "/tmp/terminal-exit/" :buffer terminal))
+                 (right (split-window-right)))
+            (unwind-protect
+                (progn
+                  (set-window-buffer right terminal)
+                  (with-current-buffer terminal
+                    (setq-local claude-code-ide--session session)
+                    (add-hook 'kill-buffer-hook
+                              (lambda ()
+                                (claude-code-ide--cleanup-session session 'buffer-dying))
+                              nil t))
+                  (if (eq exit-path 'buffer-kill)
+                      (kill-buffer terminal)
+                    (claude-code-ide--cleanup-session session))
+                  (should-not (window-live-p right))
+                  (should (equal (mapcar #'window-buffer (window-list))
+                                 (list html))))
+              (when (buffer-live-p terminal)
+                (kill-buffer terminal)))))
+      (set-window-configuration saved-windows)
+      (kill-buffer html)
+      (claude-code-ide-tests--clear-processes))))
+
+(ert-deftest claude-code-ide-test-terminal-exit-keeps-sole-window ()
+  "Closing a terminal must not delete the only ordinary window."
+  (claude-code-ide-tests--clear-processes)
+  (let ((saved-windows (current-window-configuration))
+        (terminal (generate-new-buffer "*test-sole-terminal*")))
+    (unwind-protect
+        (let ((session (claude-code-ide-tests--make-session
+                        "/tmp/sole-terminal/" :buffer terminal)))
+          (delete-other-windows)
+          (switch-to-buffer terminal)
+          (let ((window (selected-window)))
+            (with-current-buffer terminal
+              (setq-local claude-code-ide--session session)
+              (add-hook 'kill-buffer-hook
+                        (lambda ()
+                          (claude-code-ide--cleanup-session session 'buffer-dying))
+                        nil t))
+            (kill-buffer terminal)
+            (should (window-live-p window))
+            (should-not (eq (window-buffer window) terminal))))
+      (set-window-configuration saved-windows)
+      (when (buffer-live-p terminal)
+        (kill-buffer terminal))
+      (claude-code-ide-tests--clear-processes))))
+
 (ert-deftest claude-code-ide-test-kill-buffer-closes-websocket-client ()
   "Killing a terminal buffer explicitly closes its WebSocket client."
   (claude-code-ide-tests--clear-processes)
